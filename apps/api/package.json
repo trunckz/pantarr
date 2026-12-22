@@ -66,6 +66,23 @@
         ],
         "testMatch": [
           "**/*.spec.ts"
+        ],
+        "transform": {
+          "/node_modules/domutils/.+\\.js$": [
+            "ts-jest",
+            {
+              "diagnostics": false,
+              "tsconfig": {
+                "allowJs": true,
+                "module": "commonjs",
+                "target": "es2022",
+                "esModuleInterop": true
+              }
+            }
+          ]
+        },
+        "transformIgnorePatterns": [
+          "^(?!.*/node_modules/domutils/).*/node_modules/"
         ]
       },
       {
@@ -77,6 +94,23 @@
         ],
         "testMatch": [
           "**/*.e2e.ts"
+        ],
+        "transform": {
+          "/node_modules/domutils/.+\\.js$": [
+            "ts-jest",
+            {
+              "diagnostics": false,
+              "tsconfig": {
+                "allowJs": true,
+                "module": "commonjs",
+                "target": "es2022",
+                "esModuleInterop": true
+              }
+            }
+          ]
+        },
+        "transformIgnorePatterns": [
+          "^(?!.*/node_modules/domutils/).*/node_modules/"
         ]
       }
     ]

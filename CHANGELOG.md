@@ -6,6 +6,7 @@ Notable changes, newest first. Versions follow [semantic versioning](https://sem
 
 - Security: an account whose address was never checked loses its password when the owner of the address signs in with
   Google or Microsoft (the password may have been chosen by someone else).
+- Security: domutils (used to read mails) forced to 4.1, which fixes several denial-of-service flaws.
 - Security: API keys are created and deleted from a signed-in session only, and an API key can no longer change the
   password of its account.
 - Browser extension 1.4.0, ready for the Chrome Web Store and Firefox Add-ons (`npm run extension:pack`,
