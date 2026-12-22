@@ -88,9 +88,9 @@ export class SignupController {
     if (await this.prisma.user.findUnique({ where: { email: b.email.toLowerCase() } })) throw new AppError(409, "signup.taken");
     const locale = languages.includes(b.locale ?? "") ? b.locale! : config.defaultLocale;
     // An invitation proves the address: no check needed
+    if (invite) await this.joinable(invite.householdId!);   // before the account: a full household leaves none behind
     const u = await this.auth.createUser({ email: b.email, name: b.name, password: b.password, locale, verified: !!invite });
     if (invite) {
-      await this.joinable(invite.householdId!);
       await this.prisma.membership.create({ data: { userId: u.id, householdId: invite.householdId!, role: invite.role === "owner" ? "owner" : "member" } });
       await this.prisma.emailToken.update({ where: { id: invite.id }, data: { usedAt: new Date() } });
       return { ok: true, verified: true };
@@ -144,6 +144,7 @@ export class SignupController {
         // (it would open the account of the real owner) ; the owner can set one with « Forgotten password ».
         if (!u.emailVerifiedAt) u = await this.prisma.user.update({ where: { id: u.id },
           data: { emailVerifiedAt: new Date(), passwordHash: null, sessionVersion: { increment: 1 } } });
+        await this.provisioning.provisionOwned(u.id);
       } else {
         const invite = s.invite ? await this.valid("invite", s.invite).catch(() => null) : null;
         if (invite && invite.email !== id.email) return fail("inviteEmail");
@@ -156,8 +157,8 @@ export class SignupController {
           await this.prisma.membership.create({ data: { userId: u.id, householdId: invite.householdId!, role: invite.role === "owner" ? "owner" : "member" } });
           await this.prisma.emailToken.update({ where: { id: invite.id }, data: { usedAt: new Date() } });
         } else {
-          const h = await this.newHousehold(u.id, id.name.slice(0, 80), s.locale ?? config.defaultLocale, signupCode);
-          await this.provisioning.provision(h.id);
+          await this.newHousehold(u.id, id.name.slice(0, 80), s.locale ?? config.defaultLocale, signupCode);
+          await this.provisioning.provisionOwned(u.id);
         }
       }
       await this.auth.openSession(res, u.id);
@@ -174,7 +175,7 @@ export class SignupController {
         this.prisma.user.update({ where: { id: t.userId! }, data: { emailVerifiedAt: new Date() } }),
         this.prisma.emailToken.update({ where: { id: t.id }, data: { usedAt: new Date() } }),
       ]);
-      for (const m of await this.prisma.membership.findMany({ where: { userId: t.userId!, role: "owner" } })) await this.provisioning.provision(m.householdId);
+      await this.provisioning.provisionOwned(t.userId!);
     } catch {
       ok = false;
     }
@@ -216,7 +217,7 @@ export class SignupController {
   @Roles("ADMIN") @Post("admin/users/:user/verify")
   async verifyByHand(@Param("user") user: string) {
     await this.prisma.user.update({ where: { id: user }, data: { emailVerifiedAt: new Date() } });
-    for (const m of await this.prisma.membership.findMany({ where: { userId: user, role: "owner" } })) await this.provisioning.provision(m.householdId).catch(() => undefined);
+    await this.provisioning.provisionOwned(user);
     return { ok: true };
   }
 

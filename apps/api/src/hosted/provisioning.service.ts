@@ -2,6 +2,7 @@
 // a technical user whose API token is stored (encrypted) in the household's Mealie connector. Its password is random
 // and never kept. Removing the household removes the user, then the group.
 import { Injectable, Logger, OnApplicationBootstrap } from "@nestjs/common";
+import { Cron } from "@nestjs/schedule";
 import { randomBytes } from "node:crypto";
 import { config } from "../config";
 import { ConnectorsService } from "../connectors/connectors.service";
@@ -17,12 +18,13 @@ export class ProvisioningService implements OnApplicationBootstrap {
 
   /** A household left without its Mealie group (made before the creation provisioned it): provisioned at start, once
    * its owner's address is checked (a sign-up not confirmed gets nothing). A moment later: the platform's Mealie set
-   * in the administration is applied first. */
+   * in the administration is applied first. Then every hour, for the households created while Mealie was down. */
   onApplicationBootstrap() {
     if (config.mode !== "hosted") return;
     setTimeout(() => void this.catchUp(), 5000);
   }
 
+  @Cron("17 * * * *")
   async catchUp() {
     if (!this.enabled) return;
     const missing = await this.prisma.household.findMany({ where: { mealieGroupId: null, memberships: { some: { role: "owner", user: { emailVerifiedAt: { not: null } } } } }, select: { id: true } });
@@ -39,13 +41,27 @@ export class ProvisioningService implements OnApplicationBootstrap {
     return (r.status === 204 ? null : await r.json()) as T;
   }
 
-  /** Group + technical user + API token → the Mealie connector of the household. Idempotent (does nothing twice). */
+  /** The households a person owns. A Mealie that does not answer never blocks the account: retried every hour. */
+  async provisionOwned(userId: string) {
+    for (const m of await this.prisma.membership.findMany({ where: { userId, role: "owner" } }))
+      await this.provision(m.householdId).catch((e) => this.log.warn(`household ${m.householdId}: ${(e as Error).message}`));
+  }
+
+  private find<T>(what: "groups" | "users", field: string, value: string) {
+    return this.mealie<{ items: (T & Record<string, string>)[] }>("GET", `/api/admin/${what}?perPage=-1&queryFilter=${encodeURIComponent(`${field} = "${value}"`)}`)
+      .then((r) => r.items.filter((x) => x[field] === value));
+  }
+
+  /** Group + technical user + API token → the Mealie connector of the household. Idempotent: does nothing twice, and
+   * takes over what an attempt stopped halfway left in Mealie (the group is kept, its user made again). */
   async provision(householdId: string) {
     if (!this.enabled) return;
     const h = await this.prisma.household.findUniqueOrThrow({ where: { id: householdId } });
     if (h.mealieGroupId) return;
-    const group = await this.mealie<{ id: string }>("POST", "/api/admin/groups", { name: `pantarr-${h.id}` });
-    const email = `pantarr-${h.id}@households.invalid`, password = randomBytes(24).toString("base64url");
+    const name = `pantarr-${h.id}`, email = `${name}@households.invalid`;
+    for (const u of await this.find<{ id: string }>("users", "email", email)) await this.mealie("DELETE", `/api/admin/users/${u.id}`);
+    const group = (await this.find<{ id: string }>("groups", "name", name))[0] ?? await this.mealie<{ id: string }>("POST", "/api/admin/groups", { name });
+    const password = randomBytes(24).toString("base64url");
     await this.mealie("POST", "/api/admin/users", { username: `pantarr-${h.id}`, fullName: h.name, email, password, admin: false, group: `pantarr-${h.id}`,
       advanced: false, canInvite: false, canManage: true, canOrganize: true });
     const session = await this.mealie<{ access_token: string }>("POST", "/api/auth/token", { username: email, password }, "", true);
@@ -62,8 +78,7 @@ export class ProvisioningService implements OnApplicationBootstrap {
     if (!this.enabled) return;
     const h = await this.prisma.household.findUnique({ where: { id: householdId } });
     if (!h?.mealieGroupId) return;
-    const users = await this.mealie<{ items: { id: string; email: string }[] }>("GET", `/api/admin/users?perPage=-1&queryFilter=${encodeURIComponent(`email = "pantarr-${h.id}@households.invalid"`)}`);
-    for (const u of users.items.filter((x) => x.email === `pantarr-${h.id}@households.invalid`)) await this.mealie("DELETE", `/api/admin/users/${u.id}`);
+    for (const u of await this.find<{ id: string }>("users", "email", `pantarr-${h.id}@households.invalid`)) await this.mealie("DELETE", `/api/admin/users/${u.id}`);
     await this.mealie("DELETE", `/api/admin/groups/${h.mealieGroupId}`);
   }
 }

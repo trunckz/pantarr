@@ -2,8 +2,10 @@
 // Grocy, OpenAI-compatible…). They must not reach the private network of the platform (SSRF): every address, and every
 // redirect, is resolved and refused when it points to a loopback, private, link-local or shared address. The shared
 // Mealie of the platform is the only internal address allowed.
+import { lookup as systemLookup } from "node:dns";
 import { lookup } from "node:dns/promises";
-import { isIP } from "node:net";
+import { isIP, type LookupFunction } from "node:net";
+import { Agent } from "undici";
 import { config } from "../config";
 import { AppError } from "../i18n/i18n";
 
@@ -30,11 +32,20 @@ async function isPublic(url: URL): Promise<boolean> {
   return ips.length > 0 && !ips.some(isPrivate);
 }
 
-async function allowed(url: URL): Promise<boolean> {
-  if (!["http:", "https:"].includes(url.protocol)) return false;
-  if (config.hosted.mealieUrl && url.origin === new URL(config.hosted.mealieUrl).origin) return true;
-  return isPublic(url);
-}
+/** Name resolution of the connection itself: the addresses are checked again at the moment they are used. Without it a
+ * name could give a public address to the check above, then an internal one to the connection (DNS rebinding). */
+export const publicLookup: LookupFunction = (host, options, done) => {
+  systemLookup(host, { ...options, all: true }, (error, found) => {
+    if (error) return done(error, "", 0);
+    const bad = !found.length || found.some((a) => isPrivate(a.address));
+    if (bad) return done(Object.assign(new Error(`${host}: private address refused`), { code: "EPRIVATE" }), "", 0);
+    if (options.all) (done as unknown as (e: null, a: typeof found) => void)(null, found);
+    else done(null, found[0].address, found[0].family);
+  });
+};
+const publicOnly = new Agent({ connect: { lookup: publicLookup } });
+
+const isMealie = (url: URL) => !!config.hosted.mealieUrl && url.origin === new URL(config.hosted.mealieUrl).origin;
 
 /** For an address another service will fetch for us (a recipe imported by Mealie): public addresses only, the shared
  * Mealie itself included. Mealie follows redirects on its own: its outgoing traffic must still be filtered (firewall). */
@@ -56,8 +67,11 @@ function withoutCredentials(headers: RequestInit["headers"]): Headers {
 export async function safeFetch(input: string | URL | Request, init: RequestInit = {}): Promise<Response> {
   let url = new URL(typeof input === "string" || input instanceof URL ? input.toString() : input.url);
   for (let hop = 0; hop < 5; hop++) {
-    if (!(await allowed(url))) throw new AppError(400, "hosted.privateAddress");
-    const r = await fetch(url, { ...init, redirect: "manual" });
+    const internal = isMealie(url);
+    if (!internal && !(await isPublic(url))) throw new AppError(400, "hosted.privateAddress");
+    const r = await fetch(url, { ...init, redirect: "manual", ...(internal ? {} : { dispatcher: publicOnly }) } as RequestInit).catch((e: Error & { cause?: { code?: string } }) => {
+      throw e.cause?.code === "EPRIVATE" ? new AppError(400, "hosted.privateAddress") : e;
+    });
     const next = r.status >= 300 && r.status < 400 ? r.headers.get("location") : null;
     if (!next) return r;
     const target = new URL(next, url);

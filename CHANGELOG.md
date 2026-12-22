@@ -6,6 +6,10 @@ Notable changes, newest first. Versions follow [semantic versioning](https://sem
 
 - Security: an account whose address was never checked loses its password when the owner of the address signs in with
   Google or Microsoft (the password may have been chosen by someone else).
+- Security (hosted): the addresses typed by a household are checked again at the moment of the connection, so a name can
+  no longer turn internal between the check and the call (DNS rebinding).
+- Hosted: confirming an address works even while Mealie does not answer; the household is then finished within the hour.
+  An invitation to a household that has become full no longer leaves an account without a household.
 - Security: domutils (used to read mails) forced to 4.1, which fixes several denial-of-service flaws.
 - Security: API keys are created and deleted from a signed-in session only, and an API key can no longer change the
   password of its account.

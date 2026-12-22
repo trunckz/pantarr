@@ -1,7 +1,11 @@
 import { createHmac } from "node:crypto";
+import dns from "node:dns";
+import dnsPromises from "node:dns/promises";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { readEvent, verifyWebhook } from "./billing";
 import { planOf } from "./plans";
-import { assertPublicAddress, isPrivate, safeFetch } from "./safe-fetch";
+import { assertPublicAddress, isPrivate, publicLookup, safeFetch } from "./safe-fetch";
 
 const body = Buffer.from(JSON.stringify({ event_type: "subscription.updated", data: { id: "sub_1", customer_id: "ctm_1", status: "active",
   custom_data: { householdId: "h1" }, items: [{ price: { id: "pri_family" } }], current_billing_period: { ends_at: "2026-12-04T00:00:00Z" } } }));
@@ -54,6 +58,37 @@ describe("recipe addresses given to Mealie (hosted)", () => {
     await expect(assertPublicAddress("http://[::1]/")).rejects.toMatchObject({ key: "hosted.privateAddress" });
     await expect(assertPublicAddress("file:///etc/passwd")).rejects.toMatchObject({ key: "hosted.privateAddress" });
     await expect(assertPublicAddress("http://93.184.215.14/recipe")).resolves.toBeUndefined();
+  });
+});
+
+describe("addresses checked again by the connection (DNS rebinding)", () => {
+  const resolve = (all: boolean, ...addresses: string[]) => {
+    jest.spyOn(dns, "lookup").mockImplementation(((_h: string, _o: unknown, done: (e: null, a: unknown) => void) =>
+      done(null, addresses.map((address) => ({ address, family: address.includes(":") ? 6 : 4 })))) as never);
+    return new Promise<unknown[]>((ok) => publicLookup("shop.example", { all }, (...r: unknown[]) => ok(r)));
+  };
+  afterEach(() => jest.restoreAllMocks());
+
+  it("gives the public addresses, in both forms asked by the connection", async () => {
+    expect(await resolve(false, "93.184.215.14")).toEqual([null, "93.184.215.14", 4]);
+    expect(await resolve(true, "93.184.215.14", "8.8.8.8")).toEqual([null, [{ address: "93.184.215.14", family: 4 }, { address: "8.8.8.8", family: 4 }]]);
+  });
+  it("refuses as soon as one address is internal", async () => {
+    expect((await resolve(true, "127.0.0.1"))[0]).toMatchObject({ code: "EPRIVATE" });
+    expect((await resolve(true, "93.184.215.14", "10.20.0.84"))[0]).toMatchObject({ code: "EPRIVATE" });
+    expect((await resolve(false))[0]).toMatchObject({ code: "EPRIVATE" });
+  });
+  it("refuses a name that turned internal after the first check, without connecting", async () => {
+    let hits = 0;
+    const server = createServer((_q, r) => { hits++; r.end("internal"); });
+    await new Promise<void>((ok) => server.listen(0, "127.0.0.1", ok));
+    const port = (server.address() as AddressInfo).port;
+    jest.spyOn(dnsPromises, "lookup").mockResolvedValue([{ address: "93.184.215.14", family: 4 }] as never);   // the check: public
+    jest.spyOn(dns, "lookup").mockImplementation(((_h: string, _o: unknown, done: (e: null, a: unknown) => void) => done(null, [{ address: "127.0.0.1", family: 4 }])) as never);
+    try {
+      await expect(safeFetch(`http://shop.example:${port}/`)).rejects.toMatchObject({ key: "hosted.privateAddress" });
+      expect(hits).toBe(0);
+    } finally { server.close(); }
   });
 });
 

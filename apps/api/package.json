@@ -38,6 +38,7 @@
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.2",
     "tesseract.js": "^7.0.0",
+    "undici": "^6.29.2",
     "unpdf": "^1.4.0"
   },
   "devDependencies": {

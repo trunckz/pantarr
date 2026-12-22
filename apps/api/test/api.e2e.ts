@@ -12,12 +12,14 @@ import { AppModule } from "../src/app.module";
 import { configureApp } from "../src/app.setup";
 import { config } from "../src/config";
 import { MailerService } from "../src/hosted/mailer.service";
+import { ProvisioningService } from "../src/hosted/provisioning.service";
 import { createHmac } from "node:crypto";
 import { PrismaService } from "../src/prisma/prisma.service";
 
 let app: NestExpressApplication, mealie: Server, mealieUrl = "";
 const bulk: { note: string; labelId?: string; checked: boolean; extras: Record<string, string> }[] = [], deleted: string[] = [], puts: { id: string; checked: boolean }[] = [];
-const haUpdates: { item: string; status: string }[] = [], adminCalls: string[] = [];
+const haUpdates: { item: string; status: string }[] = [], adminCalls: string[] = [], adminGroups: { id: string; name: string }[] = [];
+let mealieUsersDown = false;
 let recipePatch: { recipeIngredient?: { note: string }[]; recipeServings?: number } | null = null;
 const llmPrompts: string[] = [], mealPlanWrites: { date: string; entryType: string; title: string; text: string; recipeId?: string }[] = [];
 /** Waits for a background job of the household to end. */
@@ -105,7 +107,9 @@ function fakeMealie(): Promise<string> {
       if (path === "/api/auth/token" && req.method === "POST") { res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ access_token: "session-x" })); return; }
       if (path === "/api/users/api-tokens" && req.headers.authorization === "Bearer session-x") { res.writeHead(201, { "content-type": "application/json" }).end(JSON.stringify({ token: "household-token" })); return; }
       if (req.headers.authorization !== "Bearer mealie-token") { res.writeHead(401).end("{}"); return; }
-      if (path === "/api/admin/groups" && req.method === "POST") { adminCalls.push(`group ${JSON.parse(raw).name}`); res.writeHead(201, { "content-type": "application/json" }).end(JSON.stringify({ id: "g1" })); return; }
+      if (path === "/api/admin/groups" && req.method === "POST") { adminCalls.push(`group ${JSON.parse(raw).name}`); adminGroups.push({ id: "g1", name: JSON.parse(raw).name }); res.writeHead(201, { "content-type": "application/json" }).end(JSON.stringify({ id: "g1" })); return; }
+      if (path === "/api/admin/groups" && req.method === "GET") { res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ items: adminGroups })); return; }
+      if (path === "/api/admin/users" && req.method === "POST" && mealieUsersDown) { res.writeHead(503).end("{}"); return; }
       if (path === "/api/admin/users" && req.method === "POST") { adminCalls.push(`user ${JSON.parse(raw).group}`); res.writeHead(201, { "content-type": "application/json" }).end("{}"); return; }
       if (path === "/api/admin/users" && req.method === "GET") {
         const email = decodeURIComponent((req.url ?? "").split("queryFilter=")[1] ?? "").match(/"(.*)"/)?.[1];
@@ -823,6 +827,11 @@ describe("hosted mode", () => {
     invited = tokenOf(mails().at(-1)!.text);
     await http().post(`/api/v1/households/${hid}/invites`).set("Cookie", owner).send({ email: "other@example.com" }).expect(409);   // 2 accounts
     expect((await http().get(`/api/v1/auth/invite?token=${invited}`).expect(200)).body).toEqual({ email: "ado@example.com", household: "Les Martin" });
+    // full in the meantime: refused, and no account left behind
+    const db = app.get(PrismaService), guest = await db.user.create({ data: { email: "guest@example.com", name: "Guest", memberships: { create: { householdId: hid, role: "member" } } } });
+    expect((await http().post("/api/v1/auth/signup").send({ email: "ado@example.com", name: "Ado", password: "long-password-3", invite: invited }).expect(409)).body.code).toBe("plan.maxAccounts");
+    expect(await db.user.findUnique({ where: { email: "ado@example.com" } })).toBeNull();
+    await db.user.delete({ where: { id: guest.id } });
     await http().post("/api/v1/auth/signup").send({ email: "wrong@example.com", name: "Ado", password: "long-password-3", invite: invited }).expect(400);
     expect((await http().post("/api/v1/auth/signup").send({ email: "ado@example.com", name: "Ado", password: "long-password-3", invite: invited }).expect(201)).body)
       .toEqual({ ok: true, verified: true });
@@ -846,6 +855,22 @@ describe("hosted mode", () => {
     expect((await http().delete("/api/v1/users/me").set("Cookie", owner).send({ password: "long-password-1" }).expect(200)).body).toEqual({ ok: true, households: 1 });
     expect(deleted).toEqual(expect.arrayContaining(["mu1", "g1"]));
     expect(await app.get(PrismaService).household.findUnique({ where: { id: hid } })).toBeNull();
+  });
+
+  it("checks the address even while Mealie is down, then finishes the household later", async () => {
+    await http().post("/api/v1/auth/signup").send({ email: "later@example.com", name: "Later", password: "long-password-7", household: "Les Plus Tard" }).expect(201);
+    const link = tokenOf(mails().at(-1)!.text), db = app.get(PrismaService);
+    const household = () => db.household.findFirstOrThrow({ where: { name: "Les Plus Tard" } });
+    mealieUsersDown = true;
+    try { await http().get(`/api/v1/auth/verify?token=${link}`).expect(302).expect("Location", "/?verified=1"); } finally { mealieUsersDown = false; }
+    await http().post("/api/v1/auth/login").send({ email: "later@example.com", password: "long-password-7" }).expect(201);
+    const h = await household();
+    expect(h.mealieGroupId).toBeNull();
+    await app.get(ProvisioningService).catchUp();
+    expect((await household()).mealieGroupId).toBe("g1");
+    expect(adminCalls.filter((c) => c === `group pantarr-${h.id}`)).toHaveLength(1);   // the group of the first attempt is taken over
+    await db.user.delete({ where: { email: "later@example.com" } });
+    await db.household.delete({ where: { id: h.id } });
   });
 
   it("lets in with an invitation code only (beta), on the code's plan; the platform admin sees households, quotas and accounts", async () => {
