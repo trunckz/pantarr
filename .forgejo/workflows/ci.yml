@@ -1,4 +1,4 @@
-# CI of Pantarr (Forgejo Actions, self-hosted runner « docker »): every push to main and every pull request.
+# CI of Pantarr (Forgejo Actions, self-hosted runner « docker »): every push to main or beta and every pull request.
 # 1. checks: install, lint, type checks, build (SDK, API, web), audit of the production dependencies, unit tests with
 #    coverage (API: Jest, web: Vitest)
 # 2. e2e: the real API against PostgreSQL (installed in the job container: the runner uses Docker's default
@@ -7,7 +7,7 @@
 name: CI
 on:
   push:
-    branches: [main]
+    branches: [main, beta]
   pull_request:
 
 jobs:
