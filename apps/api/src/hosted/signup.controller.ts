@@ -140,7 +140,10 @@ export class SignupController {
       let u = await this.prisma.user.findUnique({ where: { email: id.email } });
       if (u) {   // an account with this address (checked by the provider): signed in, the address counts as checked
         if (u.disabled) return fail("disabled");
-        if (!u.emailVerifiedAt) u = await this.prisma.user.update({ where: { id: u.id }, data: { emailVerifiedAt: new Date() } });
+        // Never checked before: whoever signed up with this address may not own it. The password they chose is dropped
+        // (it would open the account of the real owner) ; the owner can set one with « Forgotten password ».
+        if (!u.emailVerifiedAt) u = await this.prisma.user.update({ where: { id: u.id },
+          data: { emailVerifiedAt: new Date(), passwordHash: null, sessionVersion: { increment: 1 } } });
       } else {
         const invite = s.invite ? await this.valid("invite", s.invite).catch(() => null) : null;
         if (invite && invite.email !== id.email) return fail("inviteEmail");

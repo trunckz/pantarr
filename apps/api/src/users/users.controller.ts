@@ -32,9 +32,10 @@ export class UsersController {
   /** A new password ends the sessions of the other devices ; this browser stays signed in. */
   @Patch("me")
   async updateMe(@CurrentUser() me: AuthUser, @Body() b: UpdateMeDto, @Res({ passthrough: true }) res: Response) {
+    if (b.password && me.via !== "session") throw new AppError(403, "auth.forbidden");   // an API key never takes over the account
     const u = await this.prisma.user.update({ where: { id: me.id }, select: PUBLIC_FIELDS, data: {
       name: b.name, locale: b.locale, ...(b.password ? { passwordHash: await hash(b.password) } : {}) } });
-    if (b.password) await this.auth.endSessions(me.id, me.via === "session" ? res : undefined);
+    if (b.password) await this.auth.endSessions(me.id, res);
     return u;
   }
 

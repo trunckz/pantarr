@@ -213,6 +213,19 @@ describe("accounts", () => {
     expect(keys.body[0].lastUsedAt).not.toBeNull();
   });
 
+  it("never lets an API key give itself more rights or take over the account", async () => {
+    for (const scopes of [["write"], ["read", "write", "admin"]]) {
+      const k = (await http().post("/api/v1/api-keys").set("Cookie", admin).send({ name: "script", scopes }).expect(201)).body;
+      const bearer = { Authorization: `Bearer ${k.key}` };
+      await http().post("/api/v1/api-keys").set(bearer).send({ name: "more", scopes: ["admin"] }).expect(403);
+      await http().delete(`/api/v1/api-keys/${k.id}`).set(bearer).expect(403);
+      await http().patch("/api/v1/users/me").set(bearer).send({ password: "stolen-password-1" }).expect(403);
+      await http().patch("/api/v1/users/me").set(bearer).send({ name: ADMIN.name }).expect(200);   // the rest of the profile stays open
+      await http().delete(`/api/v1/api-keys/${k.id}`).set("Cookie", admin).expect(200);
+    }
+    await http().post("/api/v1/auth/login").send({ email: ADMIN.email, password: ADMIN.password }).expect(201);
+  });
+
   it("masks the SSO client secret and keeps it when unchanged", async () => {
     await http().put("/api/v1/settings/oidc").set("Cookie", admin).send({ issuer: "https://id.example.com/", clientId: "pantarr", clientSecret: "s3cret" }).expect(200);
     const r = await http().put("/api/v1/settings/oidc").set("Cookie", admin).send({ clientSecret: "********", buttonLabel: "SSO" }).expect(200);
@@ -685,6 +698,35 @@ describe("hosted mode", () => {
     hid = hs.body[0].id;
     const m = await http().get(`/api/v1/households/${hid}/connectors/mealie`).set("Cookie", owner).expect(200);
     expect(m.body).toEqual({ enabled: true, settings: { url: mealieUrl, token: "********", shoppingList: "Courses" } });
+  });
+
+  it("drops the password chosen before the owner of the address signs in with Google", async () => {
+    const google = (config.oauth as unknown as Record<string, { id: string; secret: string }>).google, before = { ...google };
+    Object.assign(google, { id: "google-id", secret: "google-secret" });
+    const realFetch = globalThis.fetch;
+    const signIn = async (email: string) => {
+      const start = await http().get("/api/v1/auth/social/google/start").expect(302);
+      const state = new URL(start.headers.location).searchParams.get("state")!;
+      const claims = Buffer.from(JSON.stringify({ sub: "g1", email, email_verified: true, name: "Victime" })).toString("base64url");
+      const spy = jest.spyOn(globalThis, "fetch").mockImplementation((url, init) => String(url).includes("googleapis.com")
+        ? Promise.resolve(new Response(JSON.stringify({ id_token: `x.${claims}.x` }))) : realFetch(url, init));
+      try {
+        const r = await http().get("/api/v1/auth/social/callback").query({ code: "c", state }).set("Cookie", start.headers["set-cookie"] as unknown as string[]).expect(302);
+        expect(r.headers.location).not.toContain("social=error");
+        return r.headers["set-cookie"] as unknown as string[];
+      } finally { spy.mockRestore(); }
+    };
+    try {
+      // someone signs up with the address of another person, never checked
+      await http().post("/api/v1/auth/signup").send({ email: "victime@example.com", name: "X", password: "attacker-password-1", household: "Piège" }).expect(201);
+      const session = await signIn("victime@example.com");
+      expect((await http().get("/api/v1/auth/me").set("Cookie", session).expect(200)).body.email).toBe("victime@example.com");
+      await http().post("/api/v1/auth/login").send({ email: "victime@example.com", password: "attacker-password-1" }).expect(401);
+      // an address already checked keeps its password
+      await signIn("famille@example.com");
+      await http().post("/api/v1/auth/login").send({ email: "famille@example.com", password: "long-password-1" }).expect(201);
+      await http().delete("/api/v1/users/me").set("Cookie", session).send({ email: "victime@example.com" }).expect(200);
+    } finally { Object.assign(google, before); }
   });
 
   it("uses allergies and diets only with the household's consent, erased when it is withdrawn", async () => {
