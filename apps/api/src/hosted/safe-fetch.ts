@@ -44,7 +44,15 @@ export async function assertPublicAddress(address: string): Promise<void> {
   if (!(await isPublic(url))) throw new AppError(400, "hosted.privateAddress");
 }
 
-/** fetch() that refuses private addresses, redirects followed by hand (each one checked). */
+// Headers that follow a redirect to another origin. Everything else is dropped: Authorization and Cookie, as the native
+// fetch does, and also the keys that connectors send in their own headers (GROCY-API-KEY, X-Api-Key…).
+const CROSS_ORIGIN_HEADERS = new Set(["accept", "accept-language", "content-type", "depth", "user-agent"]);
+
+function withoutCredentials(headers: RequestInit["headers"]): Headers {
+  return new Headers([...new Headers(headers)].filter(([name]) => CROSS_ORIGIN_HEADERS.has(name)));
+}
+
+/** fetch() that refuses private addresses, redirects followed by hand (each one checked, credentials kept to their origin). */
 export async function safeFetch(input: string | URL | Request, init: RequestInit = {}): Promise<Response> {
   let url = new URL(typeof input === "string" || input instanceof URL ? input.toString() : input.url);
   for (let hop = 0; hop < 5; hop++) {
@@ -52,7 +60,9 @@ export async function safeFetch(input: string | URL | Request, init: RequestInit
     const r = await fetch(url, { ...init, redirect: "manual" });
     const next = r.status >= 300 && r.status < 400 ? r.headers.get("location") : null;
     if (!next) return r;
-    url = new URL(next, url);
+    const target = new URL(next, url);
+    if (target.origin !== url.origin) init = { ...init, headers: withoutCredentials(init.headers) };
+    url = target;
     if (r.status === 303) init = { ...init, method: "GET", body: undefined };
   }
   throw new AppError(400, "hosted.privateAddress");

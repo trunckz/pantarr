@@ -1,7 +1,7 @@
 import { createHmac } from "node:crypto";
 import { readEvent, verifyWebhook } from "./billing";
 import { planOf } from "./plans";
-import { assertPublicAddress, isPrivate } from "./safe-fetch";
+import { assertPublicAddress, isPrivate, safeFetch } from "./safe-fetch";
 
 const body = Buffer.from(JSON.stringify({ event_type: "subscription.updated", data: { id: "sub_1", customer_id: "ctm_1", status: "active",
   custom_data: { householdId: "h1" }, items: [{ price: { id: "pri_family" } }], current_billing_period: { ends_at: "2026-12-04T00:00:00Z" } } }));
@@ -54,5 +54,38 @@ describe("recipe addresses given to Mealie (hosted)", () => {
     await expect(assertPublicAddress("http://[::1]/")).rejects.toMatchObject({ key: "hosted.privateAddress" });
     await expect(assertPublicAddress("file:///etc/passwd")).rejects.toMatchObject({ key: "hosted.privateAddress" });
     await expect(assertPublicAddress("http://93.184.215.14/recipe")).resolves.toBeUndefined();
+  });
+});
+
+describe("redirects followed for a household (hosted)", () => {
+  const A = "http://93.184.215.14", B = "http://8.8.8.8";
+  const init = { method: "PROPFIND", headers: { Authorization: "Bearer secret", Cookie: "s=1", "GROCY-API-KEY": "secret", Depth: "1", Accept: "text/xml" } };
+  const names = (call: unknown[]) => [...new Headers((call[1] as RequestInit).headers).keys()].sort();
+  const all = ["accept", "authorization", "cookie", "depth", "grocy-api-key"];
+  const redirects = (...to: string[]) => {
+    const spy = jest.spyOn(globalThis, "fetch");
+    for (const location of to) spy.mockResolvedValueOnce(new Response(null, { status: 302, headers: { location } }));
+    return spy.mockResolvedValueOnce(new Response("ok"));
+  };
+  afterEach(() => jest.restoreAllMocks());
+
+  it("keeps the credentials on the same origin", async () => {
+    const spy = redirects("/next");
+    expect((await safeFetch(`${A}/start`, init)).status).toBe(200);
+    expect(spy.mock.calls.map(names)).toEqual([all, all]);
+  });
+  it("drops them towards another origin, even when it redirects back", async () => {
+    const spy = redirects(`${B}/x`, `${A}/back`);
+    await safeFetch(`${A}/start`, init);
+    expect(spy.mock.calls.map((c) => String(c[0]))).toEqual([`${A}/start`, `${B}/x`, `${A}/back`]);
+    expect(spy.mock.calls.map(names)).toEqual([all, ["accept", "depth"], ["accept", "depth"]]);
+    expect(init.headers.Authorization).toBe("Bearer secret");   // the caller's object is left alone
+  });
+  it("treats another port or scheme as another origin, and still refuses a private address", async () => {
+    const spy = redirects(`${A}:8080/x`);
+    await safeFetch(`${A}/start`, init);
+    expect(names(spy.mock.calls[1])).toEqual(["accept", "depth"]);
+    redirects("http://10.20.0.84/x");
+    await expect(safeFetch(`${A}/start`, init)).rejects.toMatchObject({ key: "hosted.privateAddress" });
   });
 });
