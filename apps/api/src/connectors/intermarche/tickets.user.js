@@ -20,8 +20,13 @@
   const API = "__PANTARR_API__", AUTH = "Bearer __PANTARR_KEY__", HOUSEHOLD = "__HOUSEHOLD__";
   const EVERY = 6 * 3600 * 1000, LAST = "pantarrTicketsLast";
   try { if (Date.now() - Number(localStorage.getItem(LAST) || 0) < EVERY) return; } catch (e) { /* private mode */ }
-  const pantarr = (path, body, type) => fetch(`${API}/bridge/intermarche-purchases/${path}${path.includes("?") ? "&" : "?"}household=${encodeURIComponent(HOUSEHOLD)}`, {
-    method: "POST", headers: { Authorization: AUTH, "Content-Type": type || "application/json" }, body: type ? body : JSON.stringify(body) });
+  // in the extension, the requests are made by its own part: the key never comes into the page (__relay, extension.ts)
+  const relay = typeof __relay === "function" ? __relay : null;
+  const pantarr = (path, body, type) => {
+    const to = `/bridge/intermarche-purchases/${path}${path.includes("?") ? "&" : "?"}household=${encodeURIComponent(HOUSEHOLD)}`;
+    const options = { method: "POST", headers: { Authorization: AUTH, "Content-Type": type || "application/json" }, body: type ? body : JSON.stringify(body) };
+    return relay ? relay(to, options) : fetch(API + to, options);
+  };
   let banner = null;
   const say = (t) => {
     if (!banner) {

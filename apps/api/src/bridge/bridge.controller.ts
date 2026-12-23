@@ -33,7 +33,7 @@ class TicketQuery { @IsString() @MaxLength(80) transaction: string; @Matches(/^\
   @IsOptional() @IsString() household?: string }
 class EmptyDto { @IsString() @MaxLength(80) id: string }
 class OrderDto { @IsArray() @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => OrderItem) items: OrderItem[] }
-const VERSION = "14";   // raised when a userscript changes (Tampermonkey offers the update)
+const VERSION = "15";   // raised when a userscript changes (Tampermonkey offers the update)
 
 /** A connector with a browser script (store carts, Lidl Plus receipts). */
 export function bridgeConnector(module: string): { manifest: { id: string; kind: string; name: string }; bridgeScript: (c: { api: string; key: string; version: string; household?: string }) => string } {

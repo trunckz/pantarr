@@ -1,6 +1,6 @@
 // Browser extension (Chrome, Edge, Firefox; Manifest V3) built by the instance from the store scripts: the same code
-// as the userscripts, run in the page of each store site, with the Pantarr address, the bridge key and the household
-// given by the extension once connected (code shown in Pantarr) instead of written in the script. The archive is the
+// as the userscripts, run in the page of each store site, but its requests to Pantarr are made by the extension
+// (bridge.js), which alone holds the key given once connected (code shown in Pantarr). The archive is the
 // one sent to the Chrome Web Store and to Firefox Add-ons; its default address is this instance's.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -9,7 +9,7 @@ import { config } from "../config";
 import { IMPLEMENTED } from "../connectors/connectors.service";
 import { RECIPE_SITES } from "../recipes/recipe-sites";
 
-export const EXTENSION_VERSION = "1.4.0";
+export const EXTENSION_VERSION = "1.4.1";
 
 const ICONS = { 16: "icons/icon-16.png", 32: "icons/icon-32.png", 48: "icons/icon-48.png", 128: "icons/icon-128.png" };
 
@@ -17,24 +17,57 @@ const API = "@@PANTARR_API@@", KEY = "@@PANTARR_KEY@@", HOUSEHOLD = "PANTARRHOUS
 
 interface BridgeConnector { manifest: { id: string; bridge?: boolean; origins?: string[] }; bridgeScript?: (c: { api: string; key: string; version: string; household?: string }) => string }
 
-/** A userscript made into a page-world content script: waits for the configuration given by bridge.js, then runs. */
-export function pageScript(userscript: string): string {
+/** A userscript made into a page-world content script: introduces itself to bridge.js before the page runs anything,
+ * then runs once the extension is known to be connected. Its requests to Pantarr go through bridge.js (« __relay ») :
+ * neither the key nor the address is given to the page. `idle`: started once the page is there. */
+export function pageScript(userscript: string, idle = false): string {
   const body = userscript.replace(/\/\/ ==UserScript==[\s\S]*?\/\/ ==\/UserScript==\n?/, "")
-    .replaceAll(`"Bearer ${KEY}"`, `"Bearer " + __cfg.key`).replaceAll(`"${API}"`, "__cfg.api").replaceAll(`"${HOUSEHOLD}"`, "__cfg.household");
+    .replaceAll(`"Bearer ${KEY}"`, '""').replaceAll(`"${API}"`, '""').replaceAll(`"${HOUSEHOLD}"`, "__cfg.household");
   if (body.includes(API) || body.includes(KEY) || body.includes(HOUSEHOLD)) throw new Error("a configuration value is used in an unknown way");
-  return `// Pantarr extension: store script (page world), started once the extension's configuration is known.
+  if (!body.includes("__relay")) throw new Error("the script does not use the relay of the extension");
+  return `// Pantarr extension: store script (page world), started once the extension is known to be connected.
 (() => {
-  let started = false;
-  const start = (e) => {
-    if (started) return;
-    let c = null; try { c = JSON.parse(e.detail); } catch (x) { return; }
-    if (!c || !c.api || !c.key) return;
-    started = true;
-    run(c);
+  // kept before the page can replace them: the name of the channel must stay unknown to it
+  const { apply } = Reflect, Event0 = CustomEvent, Response0 = Response, doc = document, on = doc.addEventListener, emit = doc.dispatchEvent;
+  const detailOf = Object.getOwnPropertyDescriptor(CustomEvent.prototype, "detail").get;
+  const pageStarted = () => !!doc.querySelector("script, body");
+  if (pageStarted()) return;   // too late: the page could listen
+  const name = "pantarr-" + Array.from(crypto.getRandomValues(new Uint8Array(16)), (x) => x.toString(16).padStart(2, "0")).join("");
+  const listen = (type, f) => apply(on, doc, [type, f]);
+  const send = (type, detail) => apply(emit, doc, [new Event0(type, { detail })]);
+  const waiting = Object.create(null);
+  let count = 0, started = false, known = false;
+  const base64 = async (data) => {
+    const b = new Uint8Array(await new Response0(data).arrayBuffer());
+    let s = "";
+    for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode(...b.subarray(i, i + 8192));
+    return btoa(s);
   };
-  document.addEventListener("pantarr-config", start);
-  document.dispatchEvent(new CustomEvent("pantarr-config-request"));
-  function run(__cfg) {
+  const relay = async (path, options) => {
+    const o = options || {}, h = o.headers || {}, binary = o.body !== undefined && typeof o.body !== "string";
+    const m = { id: ++count, path, method: o.method || "GET", type: h["Content-Type"] || h["content-type"] || "", base64: binary, body: binary ? await base64(o.body) : o.body };
+    return new Promise((done, failed) => { waiting[m.id] = { done, failed }; send(name + "-out", JSON.stringify(m)); });
+  };
+  listen(name + "-ok", () => { known = true; });
+  listen(name + "-in", (e) => {
+    const m = JSON.parse(apply(detailOf, e, []));
+    if (m.id) {
+      const w = waiting[m.id];
+      delete waiting[m.id];
+      if (!w) return;
+      if (m.error) w.failed(new TypeError(m.error));
+      else w.done(new Response0([204, 205, 304].includes(m.status) ? null : m.text, { status: m.status, headers: { "content-type": m.type } }));
+      return;
+    }
+    if (started) return;
+    started = true;
+    const go = () => run({ household: m.household }, relay);
+    if (${idle} && doc.readyState === "loading") listen("DOMContentLoaded", go); else go();
+  });
+  const hello = () => { if (!known && !pageStarted()) send("pantarr-hello", name); };
+  listen("pantarr-ready", hello);   // bridge.js may start after this script
+  hello();
+  function run(__cfg, __relay) {
 ${body}
   }
 })();
@@ -61,9 +94,9 @@ export function extensionFiles(base: string = config.baseUrl, target: ExtensionT
   for (const c of Object.values(IMPLEMENTED as unknown as Record<string, BridgeConnector>)) {
     if (!c.manifest.bridge || typeof c.bridgeScript !== "function" || !c.manifest.origins?.length) continue;
     const id = c.manifest.id, matches = matchesOf(c.manifest.origins);
-    files[`stores/${id}.js`] = Buffer.from(pageScript(c.bridgeScript({ api: API, key: KEY, version: `ext-${EXTENSION_VERSION}`, household: HOUSEHOLD })));
-    // the Lidl receipts are read once the page is there ; the carts watch the site's own requests from the start
-    scripts.push({ matches, js: [`stores/${id}.js`], run_at: id === "lidl-plus" ? "document_idle" : "document_start", world: "MAIN" });
+    files[`stores/${id}.js`] = Buffer.from(pageScript(c.bridgeScript({ api: API, key: KEY, version: `ext-${EXTENSION_VERSION}`, household: HOUSEHOLD }), id === "lidl-plus"));
+    // all from the start: they meet bridge.js before the page runs anything (the Lidl receipts then wait for the page)
+    scripts.push({ matches, js: [`stores/${id}.js`], run_at: "document_start", world: "MAIN" });
     matches.forEach((m) => all.add(m));
   }
   // the recipe sites: a button to add the recipe of the page (isolated world: the page's rules do not apply)

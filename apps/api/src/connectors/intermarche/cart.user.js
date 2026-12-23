@@ -126,8 +126,12 @@ if (typeof window !== "undefined" && typeof document !== "undefined") (() => {
   if (!m) return;
   const household = m[1], API = "__PANTARR_API__", AUTH = { Authorization: "Bearer __PANTARR_KEY__" };
   // the site may wrap window.fetch again after this script: its own original fetch is kept here (f0, below)
-  const pantarr = (path, options) => f0.call(window, API + "/bridge/intermarche-cart/" + path + (path.includes("?") ? "&" : "?") + "household=" + household,
-    Object.assign({ headers: AUTH }, options || {}));
+  // in the extension, the requests are made by its own part: the key never comes into the page (__relay, extension.ts)
+  const relay = typeof __relay === "function" ? __relay : null;
+  const pantarr = (path, options) => {
+    const to = "/bridge/intermarche-cart/" + path + (path.includes("?") ? "&" : "?") + "household=" + household;
+    return relay ? relay(to, options) : f0.call(window, API + to, Object.assign({ headers: AUTH }, options || {}));
+  };
   let liste = [];
   console.info("[pantarr→drive] script __VERSION__");
   history.replaceState(null, "", location.pathname + location.search);

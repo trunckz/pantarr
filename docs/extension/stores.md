@@ -131,8 +131,8 @@ account; a ready test account on our beta instance (household set up, 8 items in
   4. Basket: Shopping list → "Send to the online store" → the store site opens with the Pantarr panel.
 
 - stores/*.js run in the page ("world": "MAIN") on the grocery sites only: the sites call their own APIs with tokens
-  held by the page, which an isolated content script cannot reuse. They receive the Pantarr address and key from
-  bridge.js through a DOM event, never from the page.
+  held by the page, which an isolated content script cannot reuse. They never hold the key: their requests to
+  Pantarr are made by bridge.js (isolated world), reached through a random event name agreed before the page runs.
 - innerHTML is used only for the extension's own panel; every dynamic value (product names, list items) is escaped
   first (esc() / echap(): & < > " replaced).
 - Network calls go only to the Pantarr address typed by the user and to the store site itself. No remote code,

@@ -62,7 +62,10 @@ if (typeof window !== "undefined" && typeof document !== "undefined") (() => {
   if (!opened && memo.lastRun && Date.now() - memo.lastRun < 6 * 3600e3) return;   // at most every 6 hours
   const country = countryOf(location.hostname);
   const language = (document.documentElement.lang || "").includes("-") ? document.documentElement.lang : (document.documentElement.lang || country.toLowerCase()) + "-" + country;
-  const pantarr = (path, body) => fetch(API + "/bridge/lidl-plus/" + path + "?household=" + memo.household,
+  // in the extension, the requests are made by its own part: the key never comes into the page (__relay, extension.ts)
+  const relay = typeof __relay === "function" ? __relay : null;
+  const post = (to, options) => (relay ? relay(to, options) : fetch(API + to, options));
+  const pantarr = (path, body) => post("/bridge/lidl-plus/" + path + "?household=" + memo.household,
     { method: "POST", headers: Object.assign({ "content-type": "application/json" }, AUTH), body: JSON.stringify(body) }).then((r) => { if (!r.ok) throw new Error("Pantarr " + r.status); return r.json(); });
   const lidl = (path) => fetch(path, { credentials: "include", headers: { accept: "application/json" } });
 

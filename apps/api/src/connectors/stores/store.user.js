@@ -297,8 +297,12 @@ if (typeof window !== "undefined" && typeof document !== "undefined") (() => {
   const article = (t) => t.replace(/\(.*?\)/g, "").replace(/\s+/g, " ").trim();
   const label = (p) => (p.brand && !plainText(p.name).includes(plainText(p.brand)) ? p.brand + " - " : "") + p.name + (p.price !== null && p.price !== undefined && p.price !== "" ? " — " + p.price + (/€/.test(String(p.price)) ? "" : " €") : "");
   const looksLike = (a, b) => { const A = words(a), B = words(b); return A.length > 0 && A.filter((w) => B.some((x) => x.startsWith(w) || w.startsWith(x))).length >= Math.min(A.length, 2); };
-  const pantarr = (path, options) => f0(API + "/bridge/" + MODULE + "/" + path + (path.includes("?") ? "&" : "?") + "household=" + memo.household,
-    Object.assign({ headers: AUTH }, options || {}));
+  // in the extension, the requests are made by its own part: the key never comes into the page (__relay, extension.ts)
+  const relay = typeof __relay === "function" ? __relay : null;
+  const pantarr = (path, options) => {
+    const to = "/bridge/" + MODULE + "/" + path + (path.includes("?") ? "&" : "?") + "household=" + memo.household;
+    return relay ? relay(to, options) : f0(API + to, Object.assign({ headers: AUTH }, options || {}));
+  };
   /** Headers of the latest request of the site to the same address (tokens renewed since the learning), else the learned ones. */
   const freshHeaders = (url, learned) => {
     const path = new URL(url.replace(/\{q\}|\{id\}/g, "x"), location.href).pathname.split("/").slice(0, 3).join("/");
