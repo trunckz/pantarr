@@ -19,6 +19,7 @@ interface Meal {
   date: string; meal: "lunch" | "dinner"; for?: string[]; dish: string; minutes?: number; recipeUrl?: string | null;
   adjustments?: { member: string; text: string }[]; leftovers_for?: string | null; leftovers_from?: string | null;
   warnings?: { member: string; allergen: string; ingredient: string }[]; note?: string;
+  unchecked?: { reason: "recipe" | "eater" | "leftovers"; detail: string }[];
   /** « recipe »: time of the Mealie recipe ; « estimate »: guessed by the model (shown with ≈) */
   minutesSource?: "recipe" | "estimate";
   /** indexes of the meals eating its leftovers (feeds) and of those whose leftovers it eats (fedBy) */
@@ -168,7 +169,10 @@ export default function Planning() {
       {m.note && <Text size="sm" c="dimmed">{m.note}</Text>}
     </Stack>
   );
-  const warnings = (m: Meal) => (m.warnings ?? []).map((w, k) => <Alert key={k} color="red" p={6} mt={4}>{t("planning.allergyWarning", w)}</Alert>);
+  const warnings = (m: Meal) => [
+    ...(m.warnings ?? []).map((w, k) => <Alert key={k} color="red" p={6} mt={4}>{t("planning.allergyWarning", w)}</Alert>),
+    ...(m.unchecked ?? []).map((u, k) => <Alert key={`u${k}`} color="yellow" p={6} mt={4}>{t(`planning.unchecked.${u.reason}`, { detail: u.detail })}</Alert>),
+  ];
   const dishTitle = (m: Meal) => m.recipeUrl ? <RecipeLink url={m.recipeUrl} fw={500}>{m.dish}</RecipeLink> : <Text fw={500}>{m.dish}</Text>;
   const changeButton = (i: number) => editable
     ? <Button size="compact-xs" variant="subtle" onClick={() => change(i)} disabled={!!d?.job}>{t("planning.change")}</Button> : null;
@@ -244,6 +248,7 @@ export default function Planning() {
                               {(m.links?.feeds ?? []).length > 0 && <IconRecycle size={13} color="var(--mantine-color-teal-6)" aria-label={t("planning.leftoversTo", { when: m.links!.feeds.map((k) => slotName(meals[k])).join(", ") })} />}
                               {(m.links?.fedBy ?? []).length > 0 && <IconRecycle size={13} color="var(--mantine-color-grape-6)" aria-label={t("planning.leftoversFrom", { when: m.links!.fedBy.map((k) => slotName(meals[k])).join(", ") })} />}
                               {(m.warnings ?? []).length > 0 && <Badge size="xs" color="red">{t("planning.allergyShort")}</Badge>}
+                              {(m.unchecked ?? []).length > 0 && <Badge size="xs" color="yellow">{t("planning.uncheckedShort")}</Badge>}
                             </Group>
                           </UnstyledButton>
                         ))}

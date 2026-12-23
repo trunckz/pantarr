@@ -398,6 +398,7 @@ describe("accounts", () => {
     });
 
     it("adds, checks and removes items", async () => {
+      await http().post(`/api/v1/households/${id}/shopping/items`).set("Cookie", admin).send({ text: "  " }).expect(400);
       const items = async () => (await http().get(`/api/v1/households/${id}/shopping`).set("Cookie", admin).expect(200)).body.items as { id: string; text: string; checked: boolean; aisle: string; area: string; origin: string }[];
       const added = await http().post(`/api/v1/households/${id}/shopping/items`).set("Cookie", admin).send({ text: "Couches", aisle: "hygiene" }).expect(201);
       const couches = added.body.items.find((x: { text: string }) => x.text === "Couches");

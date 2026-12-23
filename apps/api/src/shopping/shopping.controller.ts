@@ -1,6 +1,6 @@
 import { Body, Controller, Delete, Get, Param, Patch, Post, Put } from "@nestjs/common";
 import { ApiTags } from "@nestjs/swagger";
-import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsISO8601, IsOptional, IsString, IsUrl, Max, MaxLength, Min, MinLength } from "class-validator";
+import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsISO8601, IsOptional, IsString, IsUrl, Matches, Max, MaxLength, Min, MinLength } from "class-validator";
 import { AuthUser, CurrentUser, HouseholdAdmin } from "../auth/decorators";
 import { settingsOf } from "../households/households.defaults";
 import { householdAccess } from "../common/access";
@@ -10,9 +10,11 @@ import { RecipesService } from "../recipes/recipes.service";
 import { ListSyncService } from "../list-sync/list-sync.service";
 import { Area, ShoppingService } from "./shopping.service";
 
-class AddDto { @IsString() text: string; @IsOptional() @IsString() aisle?: string; @IsOptional() @IsIn(["in-store", "online"]) area?: Area }
+/** Something else than spaces. */
+const FILLED = /\S/;
+class AddDto { @IsString() @Matches(FILLED) text: string; @IsOptional() @IsString() aisle?: string; @IsOptional() @IsIn(["in-store", "online"]) area?: Area }
 class UpdateDto {
-  @IsOptional() @IsBoolean() checked?: boolean; @IsOptional() @IsString() @MaxLength(200) text?: string;
+  @IsOptional() @IsBoolean() checked?: boolean; @IsOptional() @IsString() @Matches(FILLED) @MaxLength(200) text?: string;
   @IsOptional() @IsString() @MaxLength(80) aisle?: string; @IsOptional() @IsIn(["in-store", "online"]) area?: Area;
 }
 class StartDto { @IsISO8601() start: string }

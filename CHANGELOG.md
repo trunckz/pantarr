@@ -4,6 +4,11 @@ Notable changes, newest first. Versions follow [semantic versioning](https://sem
 
 ## Unreleased
 
+- Allergy alerts of the menus: many more products known (gambas, mascarpone, lasagne, brioche…), plurals and « œ » read
+  properly, allergens typed by hand recognised, leftovers and personal variants checked, and a yellow notice when a meal
+  could not be checked (recipe not read, unknown person). Existing menus are checked again when shown.
+- Validating a menu keeps the former one in Mealie until the new one is written. Deleting an account or a member asks
+  for a confirmation. An empty shopping item is refused.
 - Security: an account whose address was never checked loses its password when the owner of the address signs in with
   Google or Microsoft (the password may have been chosen by someone else).
 - Security (hosted): the addresses typed by a household are checked again at the moment of the connection, so a name can

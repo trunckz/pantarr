@@ -7,10 +7,11 @@ import { forwardRef, Inject, Injectable, Logger } from "@nestjs/common";
 import type { ConnectorContext, RecipeSummary } from "@pantarr/connector-sdk";
 import { Prisma } from "@prisma/client";
 import { config } from "../config";
+import { checkAllergies } from "./allergies";
 import { busyMeals, busyNote } from "./calendar-privacy";
 import { ConnectorsService, IMPLEMENTED } from "../connectors/connectors.service";
 import { mealieConnector } from "../connectors/mealie/mealie.connector";
-import { ALLERGENS, allergensIn, DIETS, label } from "../households/catalogue";
+import { ALLERGENS, DIETS, label } from "../households/catalogue";
 import { settingsOf } from "../households/households.defaults";
 import { AppError } from "../i18n/i18n";
 import { JobsService } from "../jobs/jobs.service";
@@ -145,17 +146,9 @@ export class PlanningService {
     for (const { meal, lines } of done) if (lines) { meal.recipeIngredients = lines.map((l) => l.text); meal.extrasOnly = true; }
   }
 
-  /** Allergy check of the ingredients, for the people of each meal (everyone when « for » is empty). */
-  private async allergyCheck(householdId: string, answer: Answer, locale: string): Promise<Answer> {
-    const members = await this.prisma.member.findMany({ where: { householdId } });
-    for (const m of answer.meals) {
-      const eaters = members.filter((x) => !m.for?.length || m.for.some((f) => key(f) === key(x.name)));
-      const names = [...(m.ingredients ?? []).map((i) => i.name ?? ""), ...(m.recipeIngredients ?? [])];
-      const found = eaters.flatMap((x) => names.flatMap((n) =>
-        allergensIn(n, x.allergies).map((a) => ({ member: x.name, allergen: label(ALLERGENS, a, locale), ingredient: n }))));
-      m.warnings = found.filter((w, i) => found.findIndex((x) => x.member === w.member && x.allergen === w.allergen) === i);   // once per person and allergen
-    }
-    return answer;
+  /** Allergy check of every meal, for the people who eat it (see allergies.ts). */
+  private async allergyCheck(householdId: string, meals: Meal[], locale: string): Promise<void> {
+    checkAllergies(meals, await this.prisma.member.findMany({ where: { householdId } }), locale);
   }
 
   private check(json: unknown): Answer {
@@ -183,7 +176,8 @@ export class PlanningService {
         if (dropBackward(linked.meals)) this.log.warn(`${householdId}: impossible leftovers links dropped`);
       }
       await this.withRecipes(householdId, mealie, linked.meals);
-      const answer = await this.allergyCheck(householdId, linked, h.locale);
+      await this.allergyCheck(householdId, linked.meals, h.locale);
+      const answer = linked;
       answer.notes = notes || undefined;   // shown again when the period is regenerated
       await this.prisma.mealPlanDraft.upsert({ where: { householdId_start: { householdId, start: new Date(start) } },
         create: { householdId, start: new Date(start), days, answer: answer as unknown as Prisma.InputJsonValue },
@@ -211,7 +205,7 @@ export class PlanningService {
       const a = fresh.answer as unknown as Answer;
       mergeChange(a.meals, replaced, one.meals);
       await this.withRecipes(householdId, mealie, a.meals);   // leftovers may have moved: every meal scaled again
-      await this.allergyCheck(householdId, a, h.locale);
+      await this.allergyCheck(householdId, a.meals, h.locale);
       await this.prisma.mealPlanDraft.update({ where: { id: draft.id }, data: { answer: a as unknown as Prisma.InputJsonValue } });
       return { dishes: replaced.map((i) => a.meals[i].dish) };
     });
@@ -224,13 +218,22 @@ export class PlanningService {
     const h = await this.prisma.household.findUniqueOrThrow({ where: { id: householdId } });
     const mealie = await this.connectors.require(householdId, "mealie", h.locale);
     const a = draft.answer as unknown as Answer, end = addDays(start, draft.days - 1);
-    for (const x of await mealieConnector.mealPlanEntries(mealie, start, end)) if ((x.text ?? "").includes(MARK)) await mealieConnector.deleteMealPlan(mealie, x.id);
+    const written = async () => (await mealieConnector.mealPlanEntries(mealie, start, end)).filter((x) => (x.text ?? "").includes(MARK)).map((x) => x.id);
+    const before = await written();
     const fr = h.locale === "fr";
-    await mealieConnector.writeMealPlan(mealie, a.meals.map((m) => ({
+    const entries = a.meals.map((m) => ({
       date: m.date, meal: m.meal, recipeId: m.recipeId ?? undefined, title: m.recipeId ? "" : m.dish,
       note: [`${fr ? "Pour" : "For"} : ${(m.for ?? []).join(", ")}`, ...(m.adjustments ?? []).map((x) => `${x.member} : ${x.text}`),
         ...(m.leftovers_for ? [`${fr ? "Restes pour" : "Leftovers for"} ${m.leftovers_for}`] : [])].join(" · ") + ` ${MARK}`,
-    })));
+    }));
+    // the former menu is removed only once the new one is written ; a menu written halfway is taken back
+    try { await mealieConnector.writeMealPlan(mealie, entries); }
+    catch (e) {
+      try { for (const id of await written()) if (!before.includes(id)) await mealieConnector.deleteMealPlan(mealie, id); }
+      catch (e2) { this.log.warn(`${householdId}: menu written halfway not taken back: ${(e2 as Error).message}`); }
+      throw e;
+    }
+    for (const id of before) await mealieConnector.deleteMealPlan(mealie, id);
     await this.prisma.mealFeedback.createMany({ data: a.meals.map((m) => ({ householdId, dish: m.dish, kind: "validated" })) });
     await this.prisma.mealPlanDraft.update({ where: { id: draft.id }, data: { validatedAt: new Date() } });
     return { meals: a.meals.length };
@@ -246,6 +249,7 @@ export class PlanningService {
     const recipes = ctx && (plan.some((x) => x.recipeId) || draftMeals.some((m) => m.recipeId)) ? presented(householdId, ctx, await mealieConnector.listRecipes(ctx)) : [];
     const urls = new Map(recipes.map((r) => [r.id, r.url]));
     const byId = new Map(recipes.map((r) => [r.id, r]));
+    if (draftMeals.length) await this.allergyCheck(householdId, draftMeals, h.locale);   // allergies as they are now, drafts made before included
     for (const m of draftMeals) {   // the time of the recipe as it is now in Mealie (drafts made before it was read)
       const r = m.recipeId ? byId.get(m.recipeId) : undefined;
       if (r?.minutes) { m.minutes = r.minutes; m.minutesSource = "recipe"; }

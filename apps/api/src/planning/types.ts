@@ -12,5 +12,7 @@ export interface Meal {
   recipeIngredients?: string[]; extrasOnly?: boolean;
   /** allergens of the people who eat it found in the ingredients (checked after the LLM) */
   warnings?: { member: string; allergen: string; ingredient: string }[];
+  /** what the allergy check could not verify: recipe not read or without ingredients, eater who is not a member, leftovers of a meal out of the menu */
+  unchecked?: { reason: "recipe" | "eater" | "leftovers"; detail: string }[];
 }
 export interface Answer { meals: Meal[]; batch?: unknown; remarks?: string; /** the special instructions given for the period */ notes?: string }

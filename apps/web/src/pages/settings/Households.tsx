@@ -120,7 +120,8 @@ export function Members({ id }: { id: string }) {
           </Alert>
         )}
         {cat.data && (q.data ?? []).map((m) => <MemberRow key={`${m.id}:${sensitive}`} m={m} kinds={kinds} catalogue={cat.data!} sensitive={sensitive} onSave={(b) => saveMember(m, b)}
-          onDelete={() => run(api(`/households/${id}/members/${m.id}`, { method: "DELETE" }))} />)}
+          onDelete={() => modals.openConfirmModal({ title: t("households.deleteMemberTitle", { name: m.name }), children: <Text size="sm">{t("households.deleteMemberText")}</Text>,
+            labels: { confirm: t("common.delete"), cancel: t("common.cancel") }, confirmProps: { color: "red" }, onConfirm: () => run(api(`/households/${id}/members/${m.id}`, { method: "DELETE" })) })} />)}
         <Group><Button variant="light" onClick={() => run(api(`/households/${id}/members`, { method: "POST", json: { name: "?", position: (q.data?.length ?? 0) } }))}>{t("households.addMember")}</Button></Group>
       </Stack>
     </Card>
@@ -306,7 +307,8 @@ export function HouseholdAccounts({ id }: { id: string }) {
               <Table.Td>{a.name}<Text size="xs" c="dimmed">{a.email}</Text></Table.Td>
               <Table.Td>{roleOf(a.role)}</Table.Td>
               <Table.Td><Text size="xs" c="dimmed">{a.lastLoginAt ? new Date(a.lastLoginAt).toLocaleDateString(i18n.language) : t("common.never")}</Text></Table.Td>
-              <Table.Td><Button size="xs" variant="subtle" color="red" onClick={() => run(api(`/households/${id}/accounts/${a.id}`, { method: "DELETE" }))}>{t("householdAccounts.remove")}</Button></Table.Td>
+              <Table.Td><Button size="xs" variant="subtle" color="red" onClick={() => modals.openConfirmModal({ title: t("householdAccounts.removeTitle", { name: a.name }), children: <Text size="sm">{t("householdAccounts.removeText")}</Text>,
+                labels: { confirm: t("householdAccounts.remove"), cancel: t("common.cancel") }, confirmProps: { color: "red" }, onConfirm: () => run(api(`/households/${id}/accounts/${a.id}`, { method: "DELETE" })) })}>{t("householdAccounts.remove")}</Button></Table.Td>
             </Table.Tr>
           ))}
           {(q.data?.invites ?? []).map((v) => (

@@ -12,7 +12,7 @@ export interface Links { feeds: number[]; fedBy: number[] }
 export interface Edge { from: number; to: number; whole: boolean; members: string[] }
 
 const LUNCH = /\b(lunch|midi|d[ée]jeuner|noon)\b/i;
-const LEFTOVERS = /\b(restes?|leftovers?)\b/i;
+export const LEFTOVERS = /\b(restes?|leftovers?)\b/i;
 
 export function slotOf(text: string | null | undefined): Slot | null {
   const date = /(\d{4}-\d{2}-\d{2})/.exec(text ?? "")?.[1];

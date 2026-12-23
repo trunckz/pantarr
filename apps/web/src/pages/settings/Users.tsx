@@ -1,4 +1,5 @@
-import { Badge, Button, Card, Group, PasswordInput, Select, Stack, Switch, Table, TextInput } from "@mantine/core";
+import { Badge, Button, Card, Group, PasswordInput, Select, Stack, Switch, Table, Text, TextInput } from "@mantine/core";
+import { modals } from "@mantine/modals";
 import { notifications } from "@mantine/notifications";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
@@ -12,6 +13,8 @@ export default function Users() {
   const users = useQuery({ queryKey: ["users"], queryFn: () => api<U[]>("/users") });
   const [n, setN] = useState({ name: "", email: "", password: "", role: "USER" });
   const run = async (p: Promise<unknown>) => { try { await p; users.refetch(); } catch (e) { notifications.show({ color: "red", message: (e as Error).message }); } };
+  const remove = (u: U) => modals.openConfirmModal({ title: t("users.deleteTitle", { name: u.name }), children: <Text size="sm">{t("users.deleteText", { email: u.email })}</Text>,
+    labels: { confirm: t("common.delete"), cancel: t("common.cancel") }, confirmProps: { color: "red" }, onConfirm: () => run(api(`/users/${u.id}`, { method: "DELETE" })) });
   const roles = [{ value: "USER", label: t("common.user") }, { value: "ADMIN", label: t("common.admin") }];
   return (
     <Stack maw={900}>
@@ -25,7 +28,7 @@ export default function Users() {
                 <Table.Td>{u.email}<br /><small>{u.lastLoginAt ? new Date(u.lastLoginAt).toLocaleString(i18n.language) : t("common.never")}</small></Table.Td>
                 <Table.Td><Select data={roles} value={u.role} allowDeselect={false} w={170} onChange={(role) => run(api(`/users/${u.id}`, { method: "PATCH", json: { role } }))} /></Table.Td>
                 <Table.Td><Switch checked={u.disabled} onChange={(e) => run(api(`/users/${u.id}`, { method: "PATCH", json: { disabled: e.currentTarget.checked } }))} /></Table.Td>
-                <Table.Td><Button size="xs" color="red" variant="subtle" onClick={() => run(api(`/users/${u.id}`, { method: "DELETE" }))}>{t("common.delete")}</Button></Table.Td>
+                <Table.Td><Button size="xs" color="red" variant="subtle" onClick={() => remove(u)}>{t("common.delete")}</Button></Table.Td>
               </Table.Tr>
             ))}
           </Table.Tbody>
