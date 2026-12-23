@@ -49,6 +49,10 @@ describe("private addresses (hosted mode)", () => {
     for (const ip of ["8.8.8.8", "172.32.0.1", "142.250.74.110", "2a00:1450:4007:80e::200e"]) expect([ip, isPrivate(ip)]).toEqual([ip, false]);
     // IPv6 forms that carry an internal IPv4 address (NAT64, 6to4, IPv4-compatible), documentation and discard prefixes
     for (const ip of ["64:ff9b::a00:1", "64:ff9b:1::1", "2002:a00:1::1", "::127.0.0.1", "100::1", "2001:db8::1"]) expect([ip, isPrivate(ip)]).toEqual([ip, true]);
+    // The same IPv4 address written in hexadecimal, as URL normalises « [::ffff:127.0.0.1] »
+    for (const ip of ["::ffff:7f00:1", "::ffff:a00:1", "::ffff:c0a8:114", "::ffff:0:7f00:1", "::7f00:1", "::ffff:127.0.0.1"]) expect([ip, isPrivate(ip)]).toEqual([ip, true]);
+    for (const ip of ["::ffff:808:808", "::ffff:8.8.8.8"]) expect([ip, isPrivate(ip)]).toEqual([ip, false]);
+    expect(isPrivate(new URL("http://[::ffff:127.0.0.1]/").hostname.slice(1, -1))).toBe(true);
   });
 });
 

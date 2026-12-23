@@ -16,7 +16,11 @@ const v4 = (ip: string) => ip.split(".").reduce((n, x) => n * 256 + Number(x), 0
 export function isPrivate(ip: string): boolean {
   if (isIP(ip) === 4) return V4_BLOCKED.some(([net, bits]) => Math.floor(v4(ip) / 2 ** (32 - bits)) === Math.floor(v4(net) / 2 ** (32 - bits)));
   const x = ip.toLowerCase();
-  if (x.startsWith("::ffff:")) return isPrivate(x.slice(7));
+  // IPv4 carried by IPv6 (mapped, translated, compatible), also written in hexadecimal: « ::ffff:7f00:1 » is 127.0.0.1
+  // (the form URL gives to an address typed « ::ffff:127.0.0.1 »)
+  const hex = x.match(/^::(?:ffff:(?:0:)?)?([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
+  if (hex) return isPrivate([hex[1], hex[2]].flatMap((h) => [parseInt(h, 16) >> 8, parseInt(h, 16) & 255]).join("."));
+  if (x.startsWith("::ffff:")) return isIP(x.slice(7)) !== 4 || isPrivate(x.slice(7));
   if (/^::(\d+\.){3}\d+$/.test(x)) return isPrivate(x.slice(2));   // IPv4-compatible form
   // NAT64 (64:ff9b::/96, 64:ff9b:1::/48) and 6to4 (2002::/16) carry an IPv4 address that may be internal ; discard
   // prefix 100::/64 and documentation 2001:db8::/32 are never a real service
