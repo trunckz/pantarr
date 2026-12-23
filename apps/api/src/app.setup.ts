@@ -9,6 +9,7 @@ import { rateLimit, securityHeaders, trustProxySetting } from "./common/security
 
 /** Middleware and pipes shared by the server and the end-to-end tests. */
 export function configureApp(app: NestExpressApplication): void {
+  app.use(canonicalApiPath);
   app.set("trust proxy", trustProxySetting());
   app.use(securityHeaders());
   app.use(cookieParser(config.secret));
@@ -16,6 +17,16 @@ export function configureApp(app: NestExpressApplication): void {
   app.use(rateLimit());
   app.setGlobalPrefix("api/v1");
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
+}
+
+/** « /API/v1/users » or « /api/v1/auth/login/ » are not routes: refused before anything else reads the path.
+ * Express also ignores case in the rest of the path: the guard and the limits compare it in lower case. */
+export function canonicalApiPath(req: Request, res: Response, next: NextFunction) {
+  if (/^\/+api(\/|$)/i.test(req.path) && !/^\/api\/(docs(\/|-|$)|v1\/(.*[^/])$)/.test(req.path)) {
+    res.status(404).json({ statusCode: 404, message: "Not found" });
+    return;
+  }
+  next();
 }
 
 const EXTENSION_ROUTES = ["/api/v1/extension/pair", "/api/v1/auth/me"];

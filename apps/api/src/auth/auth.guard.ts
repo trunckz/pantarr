@@ -19,7 +19,7 @@ export class AuthGuard implements CanActivate {
   async canActivate(ctx: ExecutionContext): Promise<boolean> {
     const targets = [ctx.getHandler(), ctx.getClass()];
     const req = ctx.switchToHttp().getRequest<Request & { user?: AuthUser }>();
-    if (!req.path.startsWith("/api/")) return true;   // web app (static files)
+    // every handler is protected, whatever the spelling of the path (the web app is served without guards)
     const user = await this.identify(req);
     if (user) req.user = user;
     if (this.reflector.getAllAndOverride<boolean>(PUBLIC, targets)) return true;
@@ -36,7 +36,7 @@ export class AuthGuard implements CanActivate {
     }
     if (user.via === "api-key") {
       // Bridge routes need the « bridge » scope ; a bridge key reaches nothing else
-      const bridge = req.path.startsWith("/api/v1/bridge/");
+      const bridge = req.path.toLowerCase().startsWith("/api/v1/bridge/");
       if (bridge !== user.scopes.includes("bridge") && !(bridge && user.scopes.includes("write"))) throw new AppError(403, "auth.forbidden");
       if (bridge) return true;
       const householdAdmin = this.reflector.getAllAndOverride<boolean>(HOUSEHOLD_ADMIN, targets);

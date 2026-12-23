@@ -180,6 +180,21 @@ describe("accounts", () => {
     await http().get("/api/v1/auth/me").expect(401);
   });
 
+  it("protects every spelling of a route", async () => {
+    for (const p of ["/API/v1/users", "/Api/v1/users", "/api/V1/users", "/api/v1/Users", "/api/v1/users/", "//api/v1/users", "/%61pi/v1/users"]) {
+      const r = await http().get(p);
+      expect([p, [401, 404].includes(r.status)]).toEqual([p, true]);
+      expect(JSON.stringify(r.body)).not.toContain(ADMIN.email);
+    }
+    await http().get("/api/v1/users").expect(401);
+    for (const p of ["/API/v1/auth/login", "/api/v1/auth/login/"]) {
+      await http().post(p).send({ email: ADMIN.email, password: "wrong-password" }).expect(404);
+    }
+    // no way around the limits
+    for (let n = 0; n < 10; n++) await http().post("/api/v1/auth/Login").send({ email: "nobody@example.com", password: "wrong" }).expect(401);
+    await http().post("/api/v1/auth/LOGIN").send({ email: "nobody@example.com", password: "wrong" }).expect(429);
+  });
+
   it("offers the ticket form only with a token, signed in, and checks what is sent", async () => {
     const status = await http().get("/api/v1/auth/status").expect(200);
     expect(status.body).toMatchObject({ feedbackForm: false, version: expect.any(String) });

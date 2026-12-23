@@ -90,6 +90,9 @@ export const RULES: Rule[] = [
   { name: "inbound", method: "POST", path: /^\/api\/v1\/inbound\/mail$/, max: 300, windowMin: 1, by: "ip" },
 ];
 
+/** In lower case: Express finds « /auth/Login » as well as « /auth/login ». */
+const applies = (r: Rule, req: Request) => r.method === req.method && r.path.test(req.path.toLowerCase());
+
 const hits = new Map<string, number[]>();
 let sweep = 0;
 
@@ -97,7 +100,7 @@ let sweep = 0;
 export function rateLimit(rules: Rule[] = RULES) {
   const parse = json({ limit: "1mb" });   // the address typed is in the body: read it here (the app's parser then skips it)
   return (req: Request, res: Response, next: NextFunction) => {
-    if (!config.rateLimit || !rules.some((r) => r.method === req.method && r.path.test(req.path))) return next();
+    if (!config.rateLimit || !rules.some((r) => applies(r, req))) return next();
     parse(req, res, (err?: unknown) => (err ? next(err) : limit(rules, req, res, next)));
   };
 }
@@ -108,7 +111,7 @@ function limit(rules: Rule[], req: Request, res: Response, next: NextFunction) {
       sweep = now;
       for (const [k, v] of hits) if (!v.length || now - v[v.length - 1] > 3600e3) hits.delete(k);
     }
-    const applying = rules.filter((r) => r.method === req.method && r.path.test(req.path));
+    const applying = rules.filter((r) => applies(r, req));
     if (!applying.length) return next();
     const email = String((req.body as { email?: unknown } | undefined)?.email ?? "").toLowerCase().slice(0, 200);
     const keys = applying.map((r) => ({ r, k: `${r.name}|${req.ip}${r.by === "ip+email" ? "|" + email : ""}` }));
