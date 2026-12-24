@@ -1,5 +1,7 @@
 {
   "app.tagline": "Meal planning & smart groceries",
+  "app.unreachable": "Pantarr is not answering at the moment. Try again in a minute.",
+  "app.retry": "Try again",
   "nav.planning": "Meal planning",
   "nav.shopping": "Shopping list",
   "nav.pantry": "Pantry",

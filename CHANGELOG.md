@@ -4,6 +4,8 @@ Notable changes, newest first. Versions follow [semantic versioning](https://sem
 
 ## Unreleased
 
+- Interface: a message and a « Try again » button while the server restarts, instead of an empty page; the errors of
+  the account page are shown; signing out loads the page again; the next Monday is right just after midnight.
 - Browser extension 1.4.1: the requests to Pantarr are made by the extension itself, its key is no longer present in the
   pages of the store sites. Update the extension, then disconnect and connect it again to renew the key.
 - Validating a menu again no longer counts its dishes twice among the habitual ones. A mailbox with many mails waiting

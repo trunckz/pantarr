@@ -10,6 +10,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api } from "../api";
+import { nextMonday } from "../dates";
 import RecipeLink from "../components/RecipeLink";
 import WeekInsights, { type Balance } from "../components/WeekInsights";
 import { NextSteps } from "../onboarding";
@@ -32,7 +33,6 @@ interface Period {
 }
 interface ShoppingResult { items: number; llm: boolean; error: string | null; remarks?: string; dropped?: string[] }
 
-const nextMonday = () => { const d = new Date(); d.setDate(d.getDate() + ((8 - d.getDay()) % 7 || 7)); return d.toISOString().slice(0, 10); };
 const shift = (x: string, n: number) => new Date(Date.parse(x + "T12:00:00Z") + n * 864e5).toISOString().slice(0, 10);
 const VIEW_KEY = "pantarr.planning.view";
 const stored = (k: string, d: string) => { try { return localStorage.getItem(k) ?? d; } catch { return d; } };

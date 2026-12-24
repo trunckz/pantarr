@@ -17,26 +17,29 @@ export default function Account({ me }: { me: Me }) {
   const [f, setF] = useState({ name: me.name, locale: me.locale, password: "" });
   const keys = useQuery({ queryKey: ["api-keys"], queryFn: () => api<Key[]>("/api-keys") });
   const [nk, setNk] = useState({ name: "", scopes: ["read"] }), [created, setCreated] = useState("");
-  const save = async () => {
+  /** Runs an action of the page and shows its error (password too short, session over…). */
+  const tell = async (action: () => Promise<unknown>) => { try { await action(); } catch (e) { notifications.show({ color: "red", message: (e as Error).message }); } };
+  const save = () => tell(async () => {
     await api("/users/me", { method: "PATCH", json: { name: f.name, locale: f.locale, ...(f.password ? { password: f.password } : {}) } });
     i18n.changeLanguage(f.locale); qc.invalidateQueries({ queryKey: ["me"] }); notifications.show({ message: t("common.saved") });
-  };
-  const createKey = async () => {
+    setF((x) => ({ ...x, password: "" }));
+  });
+  const createKey = () => tell(async () => {
     const r = await api<{ key: string }>("/api-keys", { method: "POST", json: nk });
     setCreated(r.key); setNk({ name: "", scopes: ["read"] }); keys.refetch();
-  };
+  });
   const h = useHouseholds();
   const stores = useQuery({ queryKey: ["stores", h.current?.id], enabled: !!h.current, queryFn: () => api<{ module: string; name: string }[]>(`/households/${h.current!.id}/stores`) });
   const [install, setInstall] = useState<Record<string, string>>({});
-  const bridgeLink = async (module: string) => {
+  const bridgeLink = (module: string) => tell(async () => {
     const r = await api<{ key: string }>("/api-keys", { method: "POST", json: { name: `${t("bridge.keyName")} (${module})`, scopes: ["bridge"] } });
     setInstall({ ...install, [module]: `${window.location.origin}/api/v1/bridge/${module}/userscript.user.js?k=${r.key}${h.current ? `&h=${h.current.id}` : ""}` }); keys.refetch();
-  };
+  });
   const [voice, setVoice] = useState("");
-  const voiceKey = async () => {
+  const voiceKey = () => tell(async () => {
     const r = await api<{ key: string }>("/api-keys", { method: "POST", json: { name: t("voice.keyName"), scopes: ["bridge"] } });
     setVoice(r.key); keys.refetch();
-  };
+  });
   // Personal data: export (JSON) and deletion of the account
   const [confirm, setConfirm] = useState(""), [deleting, setDeleting] = useState(false);
   const removeAccount = async () => {
@@ -115,7 +118,7 @@ export default function Account({ me }: { me: Me }) {
                   <Table.Td>{k.name} <Code>{k.prefix}…</Code></Table.Td>
                   <Table.Td>{k.scopes.map((s) => <Badge key={s} variant="light" mr={4}>{s}</Badge>)}</Table.Td>
                   <Table.Td>{k.lastUsedAt ? new Date(k.lastUsedAt).toLocaleString(i18n.language) : t("common.never")}</Table.Td>
-                  <Table.Td><Button size="xs" color="red" variant="subtle" onClick={async () => { await api(`/api-keys/${k.id}`, { method: "DELETE" }); keys.refetch(); }}>{t("common.delete")}</Button></Table.Td>
+                  <Table.Td><Button size="xs" color="red" variant="subtle" onClick={() => tell(async () => { await api(`/api-keys/${k.id}`, { method: "DELETE" }); keys.refetch(); })}>{t("common.delete")}</Button></Table.Td>
                 </Table.Tr>
               ))}
             </Table.Tbody>

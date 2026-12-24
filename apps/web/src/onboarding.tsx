@@ -10,12 +10,12 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router-dom";
 import { api, type Me } from "./api";
+import { nextMonday } from "./dates";
 import { useHouseholds } from "./household";
 import { useSimple } from "./simple";
 
 export const openOnboarding = () => window.dispatchEvent(new Event("pantarr-onboarding"));
 
-const nextMonday = () => { const d = new Date(); d.setDate(d.getDate() + ((8 - d.getDay()) % 7 || 7)); return d.toISOString().slice(0, 10); };
 const MEALS = ["weekLunch", "weekDinner", "weekendLunch", "weekendDinner"] as const;
 const ALLERGENS = ["gluten", "milk", "eggs", "peanuts", "nuts", "fish", "crustaceans", "sesame"];
 const DIETS = ["vegetarian", "vegan", "pescatarian", "no_pork", "halal", "gluten_free", "lactose_free"];

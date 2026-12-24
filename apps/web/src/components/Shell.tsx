@@ -2,9 +2,10 @@
 // the four daily screens (thumb reach), the side menu (burger) keeping the settings.
 import { Alert, AppShell, Burger, Group, Menu, NavLink, Text, UnstyledButton, Avatar, Anchor } from "@mantine/core";
 import { useDisclosure } from "@mantine/hooks";
+import { notifications } from "@mantine/notifications";
 import { useState } from "react";
 import { IconApi, IconBug, IconBulb, IconShieldCheck, IconBasket, IconBook, IconCalendarWeek, IconLogout, IconPackage, IconSettings, IconUser } from "@tabler/icons-react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { NavLink as RouterLink, useLocation } from "react-router-dom";
@@ -16,7 +17,6 @@ export default function Shell({ me, announcement, children }: { me: Me; announce
   const { t } = useTranslation();
   const [opened, { toggle, close }] = useDisclosure();
   const where = useLocation().pathname;
-  const qc = useQueryClient();
   const status = useQuery({ queryKey: ["status"], queryFn: () => api<Status>("/auth/status") }).data;
   const issues = status?.issuesUrl;
   const [form, setForm] = useState<IssueKind | null>(null);
@@ -39,7 +39,11 @@ export default function Shell({ me, announcement, children }: { me: Me; announce
     ...(me.role === "ADMIN" || me.owner ? [{ to: "/settings", label: t("nav.settings"), icon: IconSettings }] : []),
     ...(me.role === "ADMIN" ? [{ to: "/admin", label: t("nav.admin"), icon: IconShieldCheck }] : []),
   ];
-  const logout = async () => { await api("/auth/logout", { method: "POST" }); qc.invalidateQueries(); };
+  // the page is loaded again: nothing of this account stays in memory for the next one
+  const logout = async () => {
+    try { await api("/auth/logout", { method: "POST" }); window.location.href = "/"; }
+    catch (e) { notifications.show({ color: "red", message: (e as Error).message }); }
+  };
   return (
     <AppShell header={{ height: 56 }} footer={{ height: { base: 60, sm: 0 } }} navbar={{ width: 230, breakpoint: "sm", collapsed: { mobile: !opened } }} padding="md">
       <AppShell.Header>

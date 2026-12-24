@@ -1,4 +1,4 @@
-import { Center, Loader } from "@mantine/core";
+import { Button, Center, Loader, Stack, Text } from "@mantine/core";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
@@ -23,7 +23,7 @@ import Settings from "./pages/settings/Settings";
 import Admin from "./pages/admin/Admin";
 
 export default function App() {
-  const { i18n } = useTranslation();
+  const { t, i18n } = useTranslation();
   const status = useQuery({ queryKey: ["status"], queryFn: () => api<Status>("/auth/status") });
   const me = useQuery({
     queryKey: ["me"], enabled: !!status.data && !status.data.setupNeeded,
@@ -32,6 +32,13 @@ export default function App() {
   useEffect(() => { if (me.data?.locale && me.data.locale !== i18n.language) i18n.changeLanguage(me.data.locale); }, [me.data?.locale, i18n]);
 
   if (status.isLoading || (me.isLoading && me.fetchStatus !== "idle")) return <Center h="100vh"><Loader /></Center>;
+  // The server does not answer (update, restart): say so, instead of an empty page or the sign-in page
+  if (!status.data || (me.isError && me.data === undefined)) return (
+    <Center h="100vh" p="md"><Stack align="center">
+      <Text ta="center">{t("app.unreachable")}</Text>
+      <Button onClick={() => { status.refetch(); if (status.data) me.refetch(); }}>{t("app.retry")}</Button>
+    </Stack></Center>
+  );
   // Public pages, signed in or not (privacy policy and terms: required by Google, linked from the sign-in page)
   const legal = window.location.pathname === "/privacy" ? "privacy" : window.location.pathname === "/terms" ? "terms" : null;
   if (legal && status.data) return <Legal page={legal} status={status.data} />;

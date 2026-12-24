@@ -1,5 +1,7 @@
 {
   "app.tagline": "Planning des repas et courses malines",
+  "app.unreachable": "Pantarr ne répond pas pour le moment. Réessayez dans une minute.",
+  "app.retry": "Réessayer",
   "nav.planning": "Planning des repas",
   "nav.shopping": "Liste de courses",
   "nav.pantry": "Stock",
