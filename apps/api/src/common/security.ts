@@ -84,6 +84,7 @@ export const RULES: Rule[] = [
   { name: "mail", method: "POST", path: /^\/api\/v1\/auth\/(password\/forgot|verify\/resend)$/, max: 5, windowMin: 60, by: "ip+email" },
   { name: "mail-ip", method: "POST", path: /^\/api\/v1\/auth\/(password\/forgot|verify\/resend)$/, max: 20, windowMin: 60, by: "ip" },
   { name: "signup", method: "POST", path: /^\/api\/v1\/auth\/(signup|password\/reset|setup)$/, max: 10, windowMin: 60, by: "ip" },
+  { name: "signup-code", method: "GET", path: /^\/api\/v1\/auth\/signup-code$/, max: 20, windowMin: 10, by: "ip", failuresOnly: true },
   { name: "social", method: "GET", path: /^\/api\/v1\/auth\/(social\/[a-z]+\/start|oidc\/start)$/, max: 30, windowMin: 10, by: "ip" },
   { name: "pair", method: "POST", path: /^\/api\/v1\/extension\/pair$/, max: 10, windowMin: 10, by: "ip", failuresOnly: true },
   { name: "feedback", method: "POST", path: /^\/api\/v1\/feedback$/, max: 5, windowMin: 60, by: "ip" },

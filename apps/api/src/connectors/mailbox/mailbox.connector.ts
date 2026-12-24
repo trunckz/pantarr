@@ -3,6 +3,7 @@
 // and gives each PDF / photo attached, or the mail itself when it has none, to the receipts inbox. Works without a
 // document manager, self-hosted or hosted (in hosted mode, only public mail servers).
 import { lookup } from "node:dns/promises";
+import { isIP } from "node:net";
 import type { ConnectorContext, ConnectorManifest } from "@pantarr/connector-sdk";
 import { ImapFlow } from "imapflow";
 import { simpleParser } from "mailparser";
@@ -55,14 +56,17 @@ export async function documentsOf(source: Buffer, uid: number, senders: string[]
   return out;
 }
 
-async function client(ctx: ConnectorContext): Promise<ImapFlow> {
+export async function client(ctx: ConnectorContext): Promise<ImapFlow> {
   const host = String(ctx.settings.host ?? "").trim();
   if (!host) throw new Error("IMAP server missing");
+  let address = host;
   if (config.mode === "hosted") {   // no private network from the platform (SSRF)
     const ips = await lookup(host, { all: true });
     if (!ips.length || ips.some((x) => isPrivate(x.address))) throw new Error("private address refused");
+    // connected to the address just checked: a second resolution could give an internal one (DNS rebinding)
+    address = (ips.find((x) => x.family === 4) ?? ips[0]).address;
   }
-  const c = new ImapFlow({ host, port: Number(ctx.settings.port || 993), secure: ctx.settings.tls !== false, logger: false,
+  const c = new ImapFlow({ host: address, ...(isIP(host) ? {} : { servername: host }), port: Number(ctx.settings.port || 993), secure: ctx.settings.tls !== false, logger: false,
     auth: { user: String(ctx.settings.username ?? ""), pass: String(ctx.settings.password ?? "") } });
   await c.connect();
   return c;

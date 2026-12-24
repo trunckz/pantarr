@@ -143,6 +143,21 @@ describe("Gmail", () => {
     expect(r.documents[0].data.toString()).toContain("2 x Lait");
     expect(r.cursor).toBe("1762340000000");
   });
+  it("starts with the oldest mail even behind several pages", async () => {
+    const page = (n: number) => Array.from({ length: 500 }, (_, i) => ({ id: `p${n}-${i}` }));
+    const read: string[] = [];
+    const f = (async (u: string | URL) => {
+      const url = String(u);
+      if (url.includes("/messages?")) {
+        const n = Number(new URL(url).searchParams.get("pageToken") || 1);
+        return new Response(JSON.stringify({ messages: page(n), ...(n < 3 ? { nextPageToken: String(n + 1) } : {}) }));
+      }
+      if (url.includes("/messages/")) { read.push(url.split("/messages/")[1].split("?")[0]); return new Response(JSON.stringify({ raw: "", internalDate: "1" })); }
+      return new Response(JSON.stringify({ access_token: "at", expires_in: 3600 }));
+    }) as unknown as typeof fetch;
+    await gmailConnector.messages(ctx({ refreshToken: "rt", clientId: "c" }, f), 2);
+    expect(read).toEqual(["p3-499", "p3-498"]);
+  });
 });
 
 describe("mails of the stores", () => {
@@ -151,5 +166,22 @@ describe("mails of the stores", () => {
     const mail = (from: string) => Buffer.from(`From: ${from}\r\nSubject: Votre commande\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nx1\r\n`);
     expect(await documentsOf(mail("=?UTF-8?Q?Intermarch=C3=A9?= <drive@mousquetaires.com>"), 1, ["intermarche"])).toHaveLength(1);
     expect(await documentsOf(mail("Boulangerie <pain@example.com>"), 2, ["intermarche"])).toHaveLength(0);
+  });
+});
+
+describe("IMAP mailbox, hosted", () => {
+  it("connects to the address that was checked, under the name of the server", async () => {
+    jest.resetModules();
+    const opened: Record<string, unknown>[] = [];
+    jest.doMock("node:dns/promises", () => ({ lookup: async () => [{ address: "2606:4700::1", family: 6 }, { address: "93.184.216.34", family: 4 }] }));
+    jest.doMock("imapflow", () => ({ ImapFlow: class { constructor(o: Record<string, unknown>) { opened.push(o); } async connect() {} } }));
+    const { config } = await import("../../config");
+    const mode = config.mode;
+    (config as { mode: string }).mode = "hosted";
+    try {
+      const { client } = await import("../mailbox/mailbox.connector");
+      await client({ settings: { host: "imap.example.com" } } as never);
+      expect(opened[0]).toMatchObject({ host: "93.184.216.34", servername: "imap.example.com" });
+    } finally { (config as { mode: string }).mode = mode; jest.dontMock("node:dns/promises"); jest.dontMock("imapflow"); }
   });
 });

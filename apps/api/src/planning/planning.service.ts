@@ -179,6 +179,8 @@ export class PlanningService {
       await this.allergyCheck(householdId, linked.meals, h.locale);
       const answer = linked;
       answer.notes = notes || undefined;   // shown again when the period is regenerated
+      const former = await this.prisma.mealPlanDraft.findUnique({ where: { householdId_start: { householdId, start: new Date(start) } } });
+      answer.counted = (former?.answer as unknown as Answer | undefined)?.counted;
       await this.prisma.mealPlanDraft.upsert({ where: { householdId_start: { householdId, start: new Date(start) } },
         create: { householdId, start: new Date(start), days, answer: answer as unknown as Prisma.InputJsonValue },
         update: { days, answer: answer as unknown as Prisma.InputJsonValue, validatedAt: null } });
@@ -234,8 +236,13 @@ export class PlanningService {
       throw e;
     }
     for (const id of before) await mealieConnector.deleteMealPlan(mealie, id);
-    await this.prisma.mealFeedback.createMany({ data: a.meals.map((m) => ({ householdId, dish: m.dish, kind: "validated" })) });
-    await this.prisma.mealPlanDraft.update({ where: { id: draft.id }, data: { validatedAt: new Date() } });
+    // each dish counts once per period: neither a second validation nor two meals of the same dish make it « habitual »
+    const at = new Date(), dishes = new Map(a.meals.map((m) => [key(m.dish), m.dish]));
+    await this.prisma.$transaction([
+      ...(a.counted ? [this.prisma.mealFeedback.deleteMany({ where: { householdId, kind: "validated", at: new Date(a.counted) } })] : []),
+      this.prisma.mealFeedback.createMany({ data: [...dishes.values()].map((dish) => ({ householdId, dish, kind: "validated", at })) }),
+      this.prisma.mealPlanDraft.update({ where: { id: draft.id }, data: { validatedAt: at, answer: { ...a, counted: at.toISOString() } as unknown as Prisma.InputJsonValue } }),
+    ]);
     return { meals: a.meals.length };
   }
 

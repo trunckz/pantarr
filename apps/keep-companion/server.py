@@ -7,6 +7,7 @@ GET  /health                                → {"ok": true}
 Stateless apart from one logged-in Keep client per account (resynced on each call). Listens on the internal network
 only: the credentials come with each request from Pantarr, which keeps them encrypted.
 """
+import hmac
 import json
 import os
 import threading
@@ -14,16 +15,17 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import gkeepapi
 
-CLIENTS: dict[str, gkeepapi.Keep] = {}
+CLIENTS: dict[str, tuple[str, gkeepapi.Keep]] = {}   # account → (token it was opened with, client)
 LOCK = threading.Lock()
 
 
 def keep_list(email: str, token: str, name: str):
-    k = CLIENTS.get(email)
-    if k is None:
+    known, k = CLIENTS.get(email, ("", None))
+    # another token is checked by Google again: knowing the address of an account is not enough to use its open client
+    if k is None or not hmac.compare_digest(known.encode(), token.encode()):
         k = gkeepapi.Keep()
         k.authenticate(email, token)
-        CLIENTS[email] = k
+        CLIENTS[email] = (token, k)
     else:
         k.sync()
     for n in k.all():

@@ -84,7 +84,13 @@ export class HouseholdsController {
   }
 
   @Roles("ADMIN") @Delete(":id")
-  async remove(@Param("id") id: string) { await this.prisma.household.delete({ where: { id } }); return { ok: true }; }
+  async remove(@Param("id") id: string) {
+    const h = await this.prisma.household.findUniqueOrThrow({ where: { id } });
+    if (["active", "trialing", "past_due", "paused"].includes(h.planStatus ?? "")) throw new AppError(409, "billing.activeSubscription");
+    await this.provisioning.remove(id);   // hosted: its Mealie group and user first, as when an account is deleted
+    await this.prisma.household.delete({ where: { id } });
+    return { ok: true };
+  }
 
   // ── Accounts of the household (Settings → Household): who can sign in to it, pending invitations ──
   @HouseholdAdmin() @Get(":id/accounts")

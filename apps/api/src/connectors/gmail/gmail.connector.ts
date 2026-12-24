@@ -39,12 +39,13 @@ export const gmailConnector = {
     const ids: string[] = [];
     let page = "";
     do {
-      const q = new URLSearchParams({ q: gmailQuery(senders, after), maxResults: "100", ...(page ? { pageToken: page } : {}) });
+      const q = new URLSearchParams({ q: gmailQuery(senders, after), maxResults: "500", ...(page ? { pageToken: page } : {}) });
       const r = await gmail<{ messages?: { id: string }[]; nextPageToken?: string }>(ctx, `/messages?${q}`);
       ids.push(...(r.messages ?? []).map((m) => m.id));
       page = r.nextPageToken ?? "";
-    } while (page && ids.length < 500);
-    // Gmail lists the newest first: read the oldest ones first
+    } while (page && ids.length < 10000);
+    // Gmail lists the newest first: every page is listed (identifiers only), then the oldest mails are read first. Stopping
+    // the list earlier would move the cursor past the older mails, never read
     const out: MailDocument[] = [];
     let max = after;
     for (const [n, id] of ids.reverse().slice(0, limit).entries()) {

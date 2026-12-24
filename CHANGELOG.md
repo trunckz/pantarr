@@ -6,6 +6,11 @@ Notable changes, newest first. Versions follow [semantic versioning](https://sem
 
 - Browser extension 1.4.1: the requests to Pantarr are made by the extension itself, its key is no longer present in the
   pages of the store sites. Update the extension, then disconnect and connect it again to renew the key.
+- Validating a menu again no longer counts its dishes twice among the habitual ones. A mailbox with many mails waiting
+  (Gmail) is read from the oldest one, none skipped.
+- Security: choosing a new password cancels the other reset links; the check of an invitation code is limited per
+  address; the IMAP mailbox (hosted) and the Keep companion check the address and the token actually used.
+- Hosted: deleting a household also removes its group in the shared Mealie.
 - Allergy alerts of the menus: many more products known (gambas, mascarpone, lasagne, brioche…), plurals and « œ » read
   properly, allergens typed by hand recognised, leftovers and personal variants checked, and a yellow notice when a meal
   could not be checked (recipe not read, unknown person). Existing menus are checked again when shown.

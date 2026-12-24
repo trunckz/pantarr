@@ -200,7 +200,8 @@ export class SignupController {
     await this.prisma.$transaction([
       this.prisma.user.update({ where: { id: t.userId! }, data: { passwordHash: await hashPassword(b.password), emailVerifiedAt: new Date(),
         sessionVersion: { increment: 1 } } }),   // a forgotten password ends the sessions still open elsewhere
-      this.prisma.emailToken.update({ where: { id: t.id }, data: { usedAt: new Date() } }),
+      // this link and the others asked before it: none can change the password again
+      this.prisma.emailToken.updateMany({ where: { kind: "reset", userId: t.userId!, usedAt: null }, data: { usedAt: new Date() } }),
     ]);
     return { ok: true };
   }

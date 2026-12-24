@@ -15,4 +15,5 @@ export interface Meal {
   /** what the allergy check could not verify: recipe not read or without ingredients, eater who is not a member, leftovers of a meal out of the menu */
   unchecked?: { reason: "recipe" | "eater" | "leftovers"; detail: string }[];
 }
-export interface Answer { meals: Meal[]; batch?: unknown; remarks?: string; /** the special instructions given for the period */ notes?: string }
+export interface Answer { meals: Meal[]; batch?: unknown; remarks?: string; /** the special instructions given for the period */ notes?: string;
+  /** when the dishes of this period were counted as validated: validating it again replaces that count */ counted?: string }
